@@ -76,6 +76,8 @@ sealed class Tray : ApplicationContext
     string telegramStatus = "";
     bool sendingTelegram;
     int notificationCount;
+    bool wakeNotification;
+    DateTime lastResume;
     DateTime? sleepAfter;
     string sleepStatus = "";
     DiscordPipe discord;
@@ -149,6 +151,7 @@ sealed class Tray : ApplicationContext
         icon.Visible = true;
         timer.Tick += Update;
         timer.Start();
+        SystemEvents.PowerModeChanged += PowerModeChanged;
     }
 
     void SetStartup(bool enabled, bool report = true)
@@ -313,6 +316,22 @@ sealed class Tray : ApplicationContext
         }
     }
 
+    void PowerModeChanged(object sender, PowerModeChangedEventArgs args)
+    {
+        if (args.Mode != PowerModes.Resume) return;
+        try { dispatcher.BeginInvoke(new Action(QueueResume)); }
+        catch (InvalidOperationException) { }
+    }
+
+    void QueueResume()
+    {
+        if (stopping || !options.TelegramResume || !telegram.Configured ||
+            DateTime.UtcNow < lastResume.AddSeconds(30)) return;
+        lastResume = DateTime.UtcNow;
+        wakeNotification = true;
+        SendTelegram(false);
+    }
+
     async Task<bool> SleepIfReady()
     {
         if (!sleepAfter.HasValue || DateTime.UtcNow < sleepAfter.Value || !KeepAwake.UserIdle() || sendingTelegram)
@@ -328,21 +347,29 @@ sealed class Tray : ApplicationContext
     async void SendTelegram(bool test)
     {
         if (sendingTelegram || !telegram.Configured) return;
+        int count = telegram.Enabled ? notificationCount : 0;
+        bool resumed = options.TelegramResume && wakeNotification;
+        if (!test && count == 0 && !resumed) return;
         sendingTelegram = true;
         telegramStatus = "Отправляем сообщение…";
         var target = telegram;
-        int count = notificationCount;
-        if (!test) notificationCount = 0;
+        if (!test)
+        {
+            notificationCount = 0;
+            wakeNotification = false;
+        }
         try
         {
+            string completion = count == 0 ? "" : count == 1 ? "Codex завершил задачу." :
+                "Codex завершил задачи. Количество: " + count;
             string message = test ? "Codex Tool: Telegram подключён." :
-                count == 1 ? "Codex завершил задачу." : "Codex завершил задачи. Количество: " + count;
+                (resumed ? "Windows вышла из сна.\n" + completion : completion).TrimEnd();
             await Task.Run(() => target.Send(message));
             telegramStatus = "Сообщение отправлено.";
         }
         catch (Exception) { telegramStatus = "Telegram не принял сообщение. Проверь токен, User ID и нажми Start в боте."; }
         finally { sendingTelegram = false; }
-        if (!stopping && notificationCount > 0 && telegram.Enabled) SendTelegram(false);
+        if (!stopping && (notificationCount > 0 || wakeNotification)) SendTelegram(false);
     }
 
     async void CheckForUpdate(bool manual = false)
@@ -440,6 +467,11 @@ sealed class Tray : ApplicationContext
                 try { nextTelegram = telegram.Change(data.Telegram.Enabled, data.Telegram.UserId, data.Telegram.Token, data.Telegram.Remove); }
                 catch (ArgumentException error) { return json.Serialize(new { error = error.Message }); }
             }
+            if (data.Options.TelegramResume && !nextTelegram.Configured)
+            {
+                if (data.Telegram != null && data.Telegram.Remove) data.Options.TelegramResume = false;
+                else return json.Serialize(new { error = "Для уведомлений о пробуждении сохрани токен и User ID." });
+            }
             if (data.Startup != startup) SetStartup(data.Startup, false);
             using (var settings = Registry.CurrentUser.CreateSubKey(SettingsKey))
             {
@@ -449,6 +481,7 @@ sealed class Tray : ApplicationContext
             }
             telegram = nextTelegram;
             if (!telegram.Enabled) notificationCount = 0;
+            if (!data.Options.TelegramResume) wakeNotification = false;
             if (options.Rotation != data.Options.Rotation)
                 nextProject = DateTime.UtcNow.AddSeconds(data.Options.Rotation);
             if (options.AutoUpdate != data.Options.AutoUpdate)
@@ -575,6 +608,7 @@ sealed class Tray : ApplicationContext
     {
         if (disposing)
         {
+            SystemEvents.PowerModeChanged -= PowerModeChanged;
             timer.Dispose();
             icon.Dispose();
             if (dashboard != null) dashboard.Dispose();

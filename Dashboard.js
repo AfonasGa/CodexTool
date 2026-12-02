@@ -9,7 +9,7 @@ const telegramTest = document.querySelector("#telegram-test");
 const feedback = document.querySelector("#feedback");
 const preview = document.querySelector(".activity");
 const badge = document.querySelector("#badge");
-const options = ["Project", "File", "Model", "Agents", "Limits", "Timer", "Badge", "AutoUpdate", "KeepAwake", "KeepDisplayOn", "SleepAfterTask"];
+const options = ["Project", "File", "Model", "Agents", "Limits", "Timer", "Badge", "AutoUpdate", "KeepAwake", "KeepDisplayOn", "SleepAfterTask", "TelegramResume"];
 const example = { project: "CodexRPC", work: "Изменяет file.c", model: "gpt-6.2 / high", agents: 2, limits: "5ч 89% · 7д 95%" };
 const fields = form.elements;
 let state;

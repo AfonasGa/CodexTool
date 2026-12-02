@@ -25,6 +25,7 @@ sealed class PresenceOptions
     public bool KeepAwake { get; set; }
     public bool KeepDisplayOn { get; set; }
     public bool SleepAfterTask { get; set; }
+    public bool TelegramResume { get; set; }
     public int Rotation { get; set; }
 
     public PresenceOptions()
