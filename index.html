@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#100d20">
+  <meta name="description" content="Codex Tool для Windows. Статус Codex в трее, Discord Rich Presence, уведомления Telegram и управление сном.">
+  <title>Codex Tool для Windows</title>
+  <link rel="icon" href="assets/working.png" type="image/png">
+  <link rel="stylesheet" href="site.css">
+  <script src="site.js" defer></script>
+</head>
+<body>
+  <header class="top shell">
+    <a class="brand" href="./"><img src="assets/working.png" alt="" width="34" height="34"><span>Codex Tool</span></a>
+    <nav aria-label="Навигация">
+      <a href="#features">Возможности</a>
+      <a href="#setup">Установка</a>
+      <a class="repo" href="https://github.com/AfonasGa/CodexTool">GitHub</a>
+    </nav>
+  </header>
+  <main>
+    <section class="hero shell" aria-labelledby="title">
+      <div class="intro">
+        <h1 id="title">Codex Tool</h1>
+        <p class="lead">Статус Codex в трее Windows</p>
+        <p class="intro-copy">Узнай, когда Codex закончил задачу, ждёт разрешения или столкнулся с ошибкой. Настрой Discord, Telegram и сон ПК в одной панели.</p>
+        <div class="actions">
+          <a class="primary" href="https://github.com/AfonasGa/CodexTool/releases/latest/download/CodexTool.exe">Скачать для Windows</a>
+          <a class="release" href="https://github.com/AfonasGa/CodexTool/releases">Релизы</a>
+        </div>
+      </div>
+      <div class="hero-demo" aria-labelledby="demo-heading">
+        <div class="demo-header"><h2 id="demo-heading">Предпросмотр трея</h2></div>
+        <div class="scene" id="scene" data-state="working">
+          <div class="halo" aria-hidden="true"></div>
+          <div class="orbit orbit-one" aria-hidden="true"></div>
+          <div class="orbit orbit-two" aria-hidden="true"></div>
+          <div class="scene-content">
+            <img class="face" id="face" src="assets/working.png" alt="" width="128" height="128">
+            <div class="scene-label" aria-live="polite">
+              <span class="indicator" aria-hidden="true"></span>
+              <span id="state-label">Codex работает</span>
+            </div>
+            <p id="state-note">Значок виден, пока выполняется задача.</p>
+          </div>
+        </div>
+        <div class="dock" aria-label="Примеры состояний Codex">
+          <button type="button" data-face="working" aria-pressed="true" title="Работа"><img src="assets/working.png" alt="" width="30" height="30"><span>Работа</span></button>
+          <button type="button" data-face="success" aria-pressed="false" title="Успех"><img src="assets/success.png" alt="" width="30" height="30"><span>Успех</span></button>
+          <button type="button" data-face="approval" aria-pressed="false" title="Разрешение"><img src="assets/approval.png" alt="" width="30" height="30"><span>Разрешение</span></button>
+          <button type="button" data-face="error" aria-pressed="false" title="Ошибка"><img src="assets/error.png" alt="" width="30" height="30"><span>Ошибка</span></button>
+          <button type="button" data-face="recent" aria-pressed="false" title="До 10 минут"><img src="assets/recent.png" alt="" width="30" height="30"><span>До 10 мин</span></button>
+          <button type="button" data-face="idle" aria-pressed="false" title="От 10 минут"><img src="assets/idle.png" alt="" width="30" height="30"><span>От 10 мин</span></button>
+          <button type="button" data-face="closed" aria-pressed="false" title="Закрыт"><img src="assets/closed.png" alt="" width="30" height="30"><span>Закрыт</span></button>
+        </div>
+      </div>
+    </section>
+
+    <section class="features shell" id="features" aria-labelledby="features-title">
+      <h2 class="section-title" id="features-title">Возможности</h2>
+      <div class="feature-grid">
+        <article class="feature discord">
+          <div class="feature-copy">
+            <h3>Discord Rich Presence</h3>
+            <p>Проект, действие с файлом и таймер в профиле. Модель и число субагентов видны при наведении на маленький значок.</p>
+          </div>
+          <div class="discord-preview" aria-label="Пример карточки Discord">
+            <div class="discord-art"><img src="assets/codex-preview.png" alt="" width="56" height="56"><img class="gpt" src="assets/chatgpt-white.png" alt="" width="21" height="21"></div>
+            <div><strong>Codex</strong><p>CodexTool · Изменяет TraySignals.cs</p><time datetime="PT4M18S">4:18</time></div>
+          </div>
+        </article>
+        <article class="feature telegram">
+          <div class="feature-copy">
+            <h3>Уведомления в Telegram</h3>
+            <p>Бот сообщит о завершении задачи или выходе Windows из сна. Для настройки нужны токен BotFather и твой User ID.</p>
+          </div>
+          <div class="message" aria-label="Пример уведомления Telegram">
+            <strong>Codex Tool</strong><p>Codex завершил задачу.</p>
+          </div>
+        </article>
+        <article class="feature feature-line">
+          <div class="feature-copy">
+            <h3>Сон и пробуждение</h3>
+            <p>Удерживай ПК от сна, пока Codex открыт, или отправляй Windows спать после задач. Пробуждение через <code>/wake</code> требует реле Wake-on-LAN в домашней сети.</p>
+          </div>
+          <a href="https://github.com/AfonasGa/CodexTool/blob/main/WAKE.md">Настроить /wake</a>
+        </article>
+        <article class="feature feature-line">
+          <div class="feature-copy">
+            <h3>История и обновления</h3>
+            <p>Последние десять состояний видны в локальной панели. Обновления скачиваются из GitHub Releases с проверкой SHA-256.</p>
+          </div>
+          <a href="https://github.com/AfonasGa/CodexTool/releases">Журнал релизов</a>
+        </article>
+      </div>
+    </section>
+
+    <section class="setup shell" id="setup" aria-labelledby="setup-title">
+      <h2 class="section-title" id="setup-title">Установка</h2>
+      <ol class="steps">
+        <li><strong>Закрой старый Codex RPC</strong><p>Если он запущен, выйди через его панель настроек.</p></li>
+        <li><strong>Запусти CodexTool.exe</strong><p>Сохрани EXE в папку, где он будет храниться. Для сборки и запуска нужен .NET Framework 4.8.</p></li>
+        <li><strong>Открой панель из трея</strong><p>Нажми левой или правой кнопкой на значок у часов. Настройки откроются в браузере.</p></li>
+      </ol>
+      <details>
+        <summary>Как включить оранжевый значок разрешений?</summary>
+        <p>Скачай <code>Enable-TrayApprovals.ps1</code> из релиза, запусти рядом с EXE и разреши новые хуки в Codex. <a href="https://github.com/AfonasGa/CodexTool#запросы-разрешений-в-трее">Инструкция</a></p>
+      </details>
+      <details>
+        <summary>Можно ли пользоваться без Discord?</summary>
+        <p>Да. Значки, Telegram и управление сном работают отдельно. Для публикации статуса нужен настольный Discord.</p>
+      </details>
+    </section>
+  </main>
+  <footer class="footer shell">
+    <span>Codex Tool для Windows</span>
+    <a href="https://github.com/AfonasGa/CodexTool/issues">Сообщить о проблеме</a>
+  </footer>
+</body>
+</html>
