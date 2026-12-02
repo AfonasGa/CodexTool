@@ -11,7 +11,7 @@ using System.Text;
 using System.Threading;
 using System.Web.Script.Serialization;
 
-[assembly: AssemblyVersion("1.1.1.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
 [assembly: AssemblyTitle("Codex Tool")]
 [assembly: AssemblyProduct("Codex Tool")]
 

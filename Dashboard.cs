@@ -26,6 +26,7 @@ sealed class PresenceOptions
     public bool KeepDisplayOn { get; set; }
     public bool SleepAfterTask { get; set; }
     public bool TelegramResume { get; set; }
+    public bool TrayNotifications { get; set; }
     public int Rotation { get; set; }
 
     public PresenceOptions()
@@ -62,6 +63,9 @@ sealed class Dashboard : IDisposable
             { "/codex.png", Resource("Dashboard.codex.png", "image/png") },
             { "/chatgpt.png", Resource("Dashboard.chatgpt.png", "image/png") }
         };
+        foreach (TrayFace face in Enum.GetValues(typeof(TrayFace)))
+            resources["/tray/" + TrayStateIcons.Key(face) + ".ico"] =
+                Resource(TrayStateIcons.Resource(face), "image/x-icon");
         listener.Start(24);
         host = "127.0.0.1:" + ((IPEndPoint)listener.LocalEndpoint).Port;
         Accept();

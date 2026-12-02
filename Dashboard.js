@@ -9,7 +9,7 @@ const telegramTest = document.querySelector("#telegram-test");
 const feedback = document.querySelector("#feedback");
 const preview = document.querySelector(".activity");
 const badge = document.querySelector("#badge");
-const options = ["Project", "File", "Model", "Agents", "Limits", "Timer", "Badge", "AutoUpdate", "KeepAwake", "KeepDisplayOn", "SleepAfterTask", "TelegramResume"];
+const options = ["Project", "File", "Model", "Agents", "Limits", "Timer", "Badge", "AutoUpdate", "KeepAwake", "KeepDisplayOn", "SleepAfterTask", "TelegramResume", "TrayNotifications"];
 const example = { project: "CodexRPC", work: "Изменяет file.c", model: "gpt-6.2 / high", agents: 2, limits: "5ч 89% · 7д 95%" };
 const fields = form.elements;
 let state;
@@ -17,6 +17,7 @@ let dirty = false;
 let writing = false;
 let exited = false;
 let revision = 0;
+let historySignature = "";
 let key = location.hash.slice(1);
 if (key) {
   sessionStorage.setItem("codex-panel", key);
@@ -97,6 +98,25 @@ function render() {
     projects.push(row);
   }
   document.querySelector("#projects").replaceChildren(...projects);
+  const recentStates = JSON.stringify(state.tray);
+  if (recentStates !== historySignature) {
+    historySignature = recentStates;
+    document.querySelector("#tray-history").replaceChildren(...state.tray.map(entry => {
+      const row = document.createElement("li");
+      const icon = document.createElement("img");
+      icon.src = "/tray/" + entry.Face + ".ico";
+      icon.alt = "";
+      icon.width = icon.height = 24;
+      const label = document.createElement("span");
+      label.textContent = entry.Label;
+      const time = document.createElement("time");
+      const at = new Date(entry.Time * 1000);
+      time.dateTime = at.toISOString();
+      time.textContent = at.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+      row.append(icon, label, time);
+      return row;
+    }));
+  }
 }
 
 async function api(path, body) {

@@ -35,6 +35,8 @@ sealed class ActivitySnapshot
     public Turn[] Turns;
     public string Limits;
     public int Completed;
+    public long Success, Error;
+    public bool Approval;
 }
 
 sealed class SessionActivity
@@ -61,18 +63,19 @@ sealed class SessionActivity
         public DateTime Created;
         public string TurnId;
         public bool Subagent;
+        public long Success, Error, ApprovalAt;
         public readonly Turn Turn = new Turn();
         public readonly Dictionary<int, Limit> Limits = new Dictionary<int, Limit>();
     }
 
-    readonly string root = Path.Combine(Environment.GetEnvironmentVariable("CODEX_HOME") ??
-        Path.Combine(Environment.GetEnvironmentVariable("USERPROFILE") ??
-            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex"), "sessions");
+    readonly string root = Path.Combine(ApprovalMarker.CodexHome, "sessions");
     readonly Dictionary<string, Log> logs = new Dictionary<string, Log>();
     readonly Dictionary<int, Limit> knownLimits = new Dictionary<int, Limit>();
     readonly DateTimeOffset observingSince = DateTimeOffset.UtcNow;
     readonly HashSet<string> notified = new HashSet<string>(StringComparer.Ordinal);
-    int completed;
+    readonly List<string> completed = new List<string>();
+    List<TurnFailure> historyFailures = new List<TurnFailure>();
+    long nextHistoryCheck;
     readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
     static readonly Regex PatchFiles = new Regex(@"(?:^|\r?\n|\\n)\*\*\* (Update|Add|Delete) File: ([^\r\n]+?)(?=\r?\n|\\r?\\n|\\n|$)");
     static readonly Regex ScriptFiles = new Regex(@"(?:[\p{L}\p{N}_./\\-]+\.(?:tsx?|jsx?|mjs|cjs|py|cs|rs|go|java|lua|ps1|bat|c|cpp|h|hpp|html|css|json|toml|yaml|yml|md|sql|xml|sln|csproj))(?=$|[\s'""`),;])",
@@ -83,7 +86,7 @@ sealed class SessionActivity
 
     public ActivitySnapshot Read()
     {
-        completed = 0;
+        completed.Clear();
         var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         var cutoff = now - 30 * 60;
         var seen = new HashSet<string>();
@@ -120,7 +123,21 @@ sealed class SessionActivity
             }
         }
         foreach (var path in logs.Keys.Where(path => !seen.Contains(path)).ToArray()) logs.Remove(path);
-        var active = logs.Values.Where(log => log.Observed >= cutoff && log.Turn.Started > 0)
+        if (now >= nextHistoryCheck)
+        {
+            historyFailures = HistoryFailures.Read(now - 300);
+            nextHistoryCheck = now + 2;
+        }
+        var known = logs.Values.Where(log => !string.IsNullOrEmpty(log.Turn.Id))
+            .GroupBy(log => log.Turn.Id).ToDictionary(group => group.Key, group => group.First());
+        var failures = historyFailures.Where(failure => known.ContainsKey(failure.ThreadId) && !known[failure.ThreadId].Subagent)
+            .ToArray();
+        var failed = new HashSet<string>(failures.Select(failure => failure.ThreadId + "|" + failure.TurnId), StringComparer.Ordinal);
+        var awaiting = logs.Values.Where(log => log.Turn.Started > 0 && !log.Subagent &&
+            Math.Max(log.ApprovalAt, ApprovalMarker.PendingAt(log.Turn.Id, log.TurnId)) >= log.Turn.Started &&
+            !failed.Contains(log.Turn.Id + "|" + log.TurnId)).ToArray();
+        var active = logs.Values.Where(log => (log.Observed >= cutoff || awaiting.Contains(log)) &&
+            log.Turn.Started > 0 && !failed.Contains(log.Turn.Id + "|" + log.TurnId))
             .Select(log => log.Turn).ToArray();
         var latest = logs.Values.Select(log => log.Turn).Where(turn => !string.IsNullOrEmpty(turn.Id))
             .GroupBy(turn => turn.Id).ToDictionary(group => group.Key, group => group.OrderByDescending(turn => turn.Started).First());
@@ -137,7 +154,12 @@ sealed class SessionActivity
         }
         return new ActivitySnapshot
         {
-            Completed = completed,
+            Completed = completed.Count(key => !failed.Contains(key)),
+            Approval = awaiting.Length > 0,
+            Success = logs.Values.Where(log => !log.Subagent && !failed.Contains(log.Turn.Id + "|" + log.TurnId))
+                .Select(log => log.Success).DefaultIfEmpty().Max(),
+            Error = Math.Max(logs.Values.Where(log => !log.Subagent).Select(log => log.Error).DefaultIfEmpty().Max(),
+                failures.Select(failure => failure.Time).DefaultIfEmpty().Max()),
             Turns = roots.GroupBy(turn => string.IsNullOrEmpty(turn.Folder) ? turn.Id ?? "" :
                 turn.Folder.Replace('/', '\\').TrimEnd('\\'), StringComparer.OrdinalIgnoreCase)
                 .Select(group => group.OrderBy(turn => turn.Started).First())
@@ -208,6 +230,7 @@ sealed class SessionActivity
                 {
                     turn.Started = Time(item);
                     log.TurnId = id;
+                    log.ApprovalAt = 0;
                     turn.File = turn.Operation = null;
                 }
                 else if ((type == "task_complete" || type == "turn_aborted") &&
@@ -215,11 +238,21 @@ sealed class SessionActivity
                 {
                     DateTimeOffset stamp;
                     if (type == "task_complete" && turn.Started > 0 && !log.Subagent &&
-                        DateTimeOffset.TryParse(Str(item, "timestamp"), out stamp) && stamp >= observingSince &&
-                        notified.Add((turn.Id ?? "") + "|" + (id ?? stamp.ToString("O"))))
-                        completed++;
+                        DateTimeOffset.TryParse(Str(item, "timestamp"), out stamp))
+                    {
+                        log.Success = stamp.ToUnixTimeSeconds();
+                        string key = (turn.Id ?? "") + "|" + (id ?? stamp.ToString("O"));
+                        if (stamp >= observingSince && notified.Add(key)) completed.Add(key);
+                    }
                     turn.Started = 0;
+                    log.ApprovalAt = 0;
                 }
+                else if (type == "error" && !log.Subagent) log.Error = Time(item);
+                else if (type == "exec_approval_request" || type == "apply_patch_approval_request" ||
+                    type == "request_permissions" || type == "request_permissions_request" || type == "permission_request")
+                    log.ApprovalAt = Time(item);
+                else if (type == "request_permissions_response" || type == "server_request_resolved")
+                    log.ApprovalAt = 0;
                 else if (type == "token_count") ReadLimits(log, Map(q, "rate_limits"), Time(item));
                 else if (type == "sub_agent_activity" ||
                     (type != null && type.StartsWith("collab_", StringComparison.Ordinal)))
@@ -229,7 +262,10 @@ sealed class SessionActivity
                 break;
             case "response_item":
                 if (turn.Started > 0 && (type == "function_call" || type == "custom_tool_call"))
+                {
+                    if (Time(item) > log.ApprovalAt) log.ApprovalAt = 0;
                     ReadTool(turn, q);
+                }
                 break;
         }
     }

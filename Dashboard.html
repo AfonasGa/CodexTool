@@ -43,6 +43,11 @@
           <h3>Активные проекты</h3>
           <ul id="projects"></ul>
         </div>
+        <div class="project-area">
+          <h3>История значка</h3>
+          <ol id="tray-history" class="tray-history"></ol>
+          <a class="approval-help" href="https://github.com/AfonasGa/CodexTool#запросы-разрешений-в-трее" target="_blank" rel="noopener">Подключить сигналы разрешений</a>
+        </div>
       </section>
       <form id="settings">
         <section class="settings-section" aria-labelledby="fields-title">
@@ -65,6 +70,7 @@
           <label class="control"><input type="checkbox" name="startup"> Запускать вместе с Windows</label>
           <p class="feedback" id="startup-status"></p>
           <label class="control"><input type="checkbox" name="autoupdate"> Обновлять автоматически</label>
+          <label class="control"><input type="checkbox" name="traynotifications"> Уведомлять о результате и разрешениях</label>
         </section>
         <section class="settings-section behavior" aria-labelledby="power-title">
           <div class="preview-head">

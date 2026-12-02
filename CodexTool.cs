@@ -17,6 +17,11 @@ static class Program
     [STAThread]
     static void Main(string[] args)
     {
+        if (args.Length == 1 && args[0] == "--tray-hook")
+        {
+            ApprovalMarker.HandleHook();
+            return;
+        }
         if (args.Length > 0 && args[0] == "--apply-update")
         {
             UpdatePackage.Apply(args);
@@ -66,8 +71,9 @@ sealed class Tray : ApplicationContext
     const string AppName = "Codex Tool";
     const string DownloadUrl = "https://github.com/AfonasGa/CodexTool/releases/latest/download/CodexTool.exe";
     readonly NotifyIcon icon;
-    readonly Icon artwork;
-    readonly Icon inactiveArtwork;
+    readonly TrayStateIcons faces = new TrayStateIcons(SystemInformation.SmallIconSize);
+    readonly TraySignals signals = new TraySignals();
+    readonly Queue<TrayMoment> activityHistory = new Queue<TrayMoment>();
     readonly Func<bool> codexRunning;
     readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 1000 };
     readonly SessionActivity sessions = new SessionActivity();
@@ -102,16 +108,21 @@ sealed class Tray : ApplicationContext
     bool manualUpdate;
     string updateMessage = "";
     DownloadedUpdate pendingUpdate;
-    bool? wasRunning;
+    TrayFace? currentFace;
+
+    sealed class TrayMoment
+    {
+        public string Face { get; set; }
+        public string Label { get; set; }
+        public long Time { get; set; }
+    }
 
     public Tray(bool registerStartup, Func<bool> codexRunning = null)
     {
         this.codexRunning = codexRunning ?? IsCodexRunning;
-        artwork = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-        using (var source = typeof(Tray).Assembly.GetManifestResourceStream("InactiveTrayIcon"))
-            inactiveArtwork = new Icon(source, SystemInformation.SmallIconSize);
-        wasRunning = this.codexRunning();
-        icon = new NotifyIcon { Icon = wasRunning.Value ? artwork ?? SystemIcons.Application : inactiveArtwork };
+        bool running = this.codexRunning();
+        icon = new NotifyIcon { Icon = faces[TrayFace.Closed] };
+        icon.BalloonTipClicked += (sender, args) => OpenDashboard();
         icon.MouseClick += (sender, args) =>
         {
             if (args.Button == MouseButtons.Left || args.Button == MouseButtons.Right) OpenDashboard();
@@ -147,7 +158,8 @@ sealed class Tray : ApplicationContext
             }
         }
         catch (Exception error) { StartupError(error); }
-        ShowStatus(wasRunning.Value ? "Подключение к Discord…" : "Codex закрыт");
+        RefreshFace(running, latest);
+        ShowStatus(running ? "Подключение к Discord…" : "Codex закрыт");
         icon.Visible = true;
         timer.Tick += Update;
         timer.Start();
@@ -216,16 +228,12 @@ sealed class Tray : ApplicationContext
             CheckForUpdate();
             bool running = codexRunning();
             wake.Set(running && (options.KeepAwake || options.KeepDisplayOn), running && options.KeepDisplayOn);
-            if (wasRunning != running)
-            {
-                icon.Icon = running ? artwork ?? SystemIcons.Application : inactiveArtwork;
-                wasRunning = running;
-            }
             if (!running)
             {
                 sleepAfter = null;
                 Disconnect(true);
                 latest = new ActivitySnapshot { Turns = new Turn[0], Limits = "" };
+                RefreshFace(false, latest);
                 if (ApplyPendingUpdate()) return;
                 ShowStatus("Codex закрыт");
                 return;
@@ -233,6 +241,7 @@ sealed class Tray : ApplicationContext
             var snapshot = await Task.Run(() => sessions.Read());
             if (stopping) return;
             latest = snapshot;
+            RefreshFace(true, snapshot);
             HandleCompletion(snapshot);
             if (await SleepIfReady()) return;
             if (snapshot.Turns.Length == 0 && !sleepAfter.HasValue && ApplyPendingUpdate()) return;
@@ -295,6 +304,23 @@ sealed class Tray : ApplicationContext
         var processes = System.Diagnostics.Process.GetProcessesByName("codex");
         foreach (var process in processes) process.Dispose();
         return processes.Length > 0;
+    }
+
+    void RefreshFace(bool running, ActivitySnapshot snapshot)
+    {
+        var face = signals.Evaluate(running, snapshot.Turns.Length > 0, snapshot.Approval,
+            snapshot.Success, snapshot.Error, DateTime.UtcNow);
+        if (currentFace == face) return;
+        currentFace = face;
+        string label = TraySignals.Label(face);
+        icon.Icon = faces[face];
+        icon.Text = AppName + " · " + label;
+        activityHistory.Enqueue(new TrayMoment { Face = TrayStateIcons.Key(face), Label = label,
+            Time = DateTimeOffset.UtcNow.ToUnixTimeSeconds() });
+        if (activityHistory.Count > 10) activityHistory.Dequeue();
+        if (options.TrayNotifications && (face == TrayFace.Success || face == TrayFace.Error || face == TrayFace.Approval))
+            icon.ShowBalloonTip(4500, AppName, label, face == TrayFace.Error ? ToolTipIcon.Error :
+                face == TrayFace.Approval ? ToolTipIcon.Warning : ToolTipIcon.Info);
     }
 
     void HandleCompletion(ActivitySnapshot snapshot)
@@ -504,6 +530,7 @@ sealed class Tray : ApplicationContext
         var turn = latest.Turns.Length == 0 ? null : latest.Turns[current];
         return json.Serialize(new {
             status, startup, paused, options, current, checkingUpdates, updateMessage, startupStatus = StartupStatus(),
+            tray = activityHistory.Reverse().ToArray(),
             sleepStatus,
             telegram = new { telegram.Enabled, telegram.UserId, telegram.Configured, status = telegramStatus, sending = sendingTelegram },
             awake = wake.Active,
@@ -577,7 +604,6 @@ sealed class Tray : ApplicationContext
     {
         if (status == text) return;
         status = text;
-        icon.Text = AppName + " · " + text;
     }
 
     void Disconnect(bool clear)
@@ -614,8 +640,7 @@ sealed class Tray : ApplicationContext
             if (dashboard != null) dashboard.Dispose();
             UpdatePackage.Delete(pendingUpdate == null ? null : pendingUpdate.Path);
             dispatcher.Dispose();
-            if (artwork != null) artwork.Dispose();
-            inactiveArtwork.Dispose();
+            faces.Dispose();
         }
         base.Dispose(disposing);
     }
