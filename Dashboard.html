@@ -95,7 +95,11 @@
             <span>Сначала нажми Start в чате с ботом.</span>
           </div>
           <p class="feedback" id="telegram-status" aria-live="polite"></p>
-          <p class="feedback"><a href="https://github.com/AfonasGa/CodexTool/blob/main/WAKE.md" target="_blank" rel="noopener">Пробуждение ПК через Telegram</a></p>
+          <div class="actions update-actions">
+            <a id="open-wake-chat" href="codex://threads/new">Пробуждение ПК через Telegram</a>
+            <button type="button" class="quiet" id="copy-wake-prompt">Копировать запрос</button>
+          </div>
+          <p class="feedback" id="wake-chat-status" role="status"></p>
         </section>
         <div class="actions">
           <button type="submit" id="save" disabled>Сохранить настройки</button>

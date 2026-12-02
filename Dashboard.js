@@ -252,4 +252,22 @@ installHooks.addEventListener("click", async () => {
   }
 });
 
+const wakePrompt = [
+  "Помоги мне настроить пробуждение моего Windows-ПК из сна через Telegram в Codex Tool.",
+  "Сначала спроси, какое устройство остаётся включённым в домашней сети (например ESP32, Raspberry Pi, роутер или второй ПК), его точную модель и подключён ли спящий ПК по Ethernet или Wi-Fi. Если модель платы или сетевого адаптера неизвестна, подскажи, как её узнать.",
+  "Дождись моих ответов. Затем напиши код для подходящего устройства, объясни установку и как проверить Wake-on-LAN, пока я рядом с ПК. Для Raspberry Pi или второго ПК учти готовый wake_relay.py в https://github.com/AfonasGa/CodexTool/blob/main/WAKE.md.",
+  "Используй переменные для токена Telegram и User ID. Токен я введу на своём устройстве."
+].join("\n\n");
+
+document.querySelector("#open-wake-chat").href = "codex://new?prompt=" + encodeURIComponent(wakePrompt);
+document.querySelector("#copy-wake-prompt").addEventListener("click", async () => {
+  const notice = document.querySelector("#wake-chat-status");
+  try {
+    await navigator.clipboard.writeText(wakePrompt);
+    notice.textContent = "Запрос скопирован. Вставь его в новый чат Codex.";
+  } catch {
+    notice.textContent = "Браузер запретил копирование. Разреши доступ к буферу обмена и попробуй ещё раз.";
+  }
+});
+
 poll();
