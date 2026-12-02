@@ -472,6 +472,21 @@ sealed class Tray : ApplicationContext
         using (var run = Registry.CurrentUser.OpenSubKey(RunKey))
             startup = run != null && Equals(run.GetValue(AppName), StartupCommand) && !StartupBlocked();
         if (route == "/api/update") CheckForUpdate(true);
+        if (route == "/api/tray-hooks")
+        {
+            try
+            {
+                bool changed = TrayHookSetup.Install(Application.ExecutablePath);
+                return json.Serialize(new { message = (changed ? "Хуки подключены. " : "Хуки уже подключены. ") +
+                    "Проверь и разреши их в Codex." });
+            }
+            catch (Exception error)
+            {
+                if (!(error is IOException || error is UnauthorizedAccessException ||
+                    error is ArgumentException || error is InvalidOperationException)) throw;
+                return json.Serialize(new { error = "Не удалось обновить hooks.json. Проверь формат файла и права на запись." });
+            }
+        }
         if (route == "/api/telegram-test")
         {
             if (!telegram.Configured) return json.Serialize(new { error = "Сначала сохрани токен и User ID." });

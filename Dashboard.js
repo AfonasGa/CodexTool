@@ -6,6 +6,7 @@ const save = document.querySelector("#save");
 const exit = document.querySelector("#exit");
 const update = document.querySelector("#update");
 const telegramTest = document.querySelector("#telegram-test");
+const installHooks = document.querySelector("#install-hooks");
 const feedback = document.querySelector("#feedback");
 const preview = document.querySelector(".activity");
 const badge = document.querySelector("#badge");
@@ -17,6 +18,7 @@ let dirty = false;
 let writing = false;
 let exited = false;
 let revision = 0;
+let installingHooks = false;
 let historySignature = "";
 let key = location.hash.slice(1);
 if (key) {
@@ -139,6 +141,7 @@ function online(data) {
   if (!dirty) writeForm(state);
   connection.textContent = state.status;
   connection.dataset.online = "true";
+  installHooks.disabled = installingHooks;
   document.querySelector("#startup-status").textContent = data.startupStatus;
   save.disabled = !dirty || writing;
   exit.disabled = writing;
@@ -166,7 +169,7 @@ async function poll() {
       }
       connection.textContent = "Нет связи с Codex Tool";
       connection.dataset.online = "false";
-      save.disabled = exit.disabled = update.disabled = telegramTest.disabled = true;
+      save.disabled = exit.disabled = update.disabled = telegramTest.disabled = installHooks.disabled = true;
       if (!state) feedback.textContent = "Открой настройки кликом по значку в трее.";
     }
   }
@@ -236,6 +239,17 @@ telegramTest.addEventListener("click", async () => {
   telegramTest.disabled = true;
   try { online(await api("/api/telegram-test", {})); }
   catch { document.querySelector("#telegram-status").textContent = "Не удалось запустить тест."; }
+});
+
+installHooks.addEventListener("click", async () => {
+  installingHooks = installHooks.disabled = true;
+  const notice = document.querySelector("#hook-status");
+  try { notice.textContent = (await api("/api/tray-hooks", {})).message; }
+  catch (error) { notice.textContent = /^\d+$/.test(error.message) ? "Подключение не удалось." : error.message; }
+  finally {
+    installingHooks = false;
+    installHooks.disabled = connection.dataset.online !== "true";
+  }
 });
 
 poll();

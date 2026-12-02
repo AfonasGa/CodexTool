@@ -139,7 +139,7 @@ sealed class Dashboard : IDisposable
                 bool read = parts[0] == "GET" && parts[1] == "/api/state";
                 bool write = parts[0] == "POST" &&
                     (parts[1] == "/api/settings" || parts[1] == "/api/exit" || parts[1] == "/api/update" ||
-                     parts[1] == "/api/telegram-test");
+                     parts[1] == "/api/telegram-test" || parts[1] == "/api/tray-hooks");
                 if (!read && !write)
                 {
                     Send(stream, "404 Not Found", "text/plain", new byte[0]);
