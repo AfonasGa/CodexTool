@@ -46,7 +46,7 @@ static class Program
                 return;
             }
             Application.EnableVisualStyles();
-            using (var tray = new Tray(!updated && Array.IndexOf(args, "--no-autostart") < 0))
+            using (var tray = new Tray(Array.IndexOf(args, "--no-autostart") < 0))
             {
                 if (Array.IndexOf(args, "--settings") >= 0) tray.OpenDashboard();
                 Application.Run(tray);
@@ -60,6 +60,7 @@ sealed class Tray : ApplicationContext
     const string CodexArtworkUrl = "https://cdn.discordapp.com/app-icons/1576673497202163781/d3c9fd872c3bde0c63943fb1fdd45976.png";
     const string ModelArtworkUrl = "https://raw.githubusercontent.com/AfonasGa/CodexTool/main/chatgpt-white.png";
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    const string StartupApprovedKey = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
     const string SettingsKey = @"Software\CodexTool";
     const string LegacyKey = @"Software\CodexRPC";
     const string AppName = "Codex Tool";
@@ -71,6 +72,12 @@ sealed class Tray : ApplicationContext
     readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 1000 };
     readonly SessionActivity sessions = new SessionActivity();
     readonly KeepAwake wake = new KeepAwake();
+    Telegram telegram = new Telegram();
+    string telegramStatus = "";
+    bool sendingTelegram;
+    int notificationCount;
+    DateTime? sleepAfter;
+    string sleepStatus = "";
     DiscordPipe discord;
     bool busy;
     bool paused;
@@ -115,7 +122,8 @@ sealed class Tray : ApplicationContext
             using (var run = Registry.CurrentUser.OpenSubKey(RunKey))
             {
                 var settings = own ?? previous;
-                startup = run != null && run.GetValue(AppName) != null;
+                telegram = Telegram.Read(own);
+                startup = run != null && Equals(run.GetValue(AppName), StartupCommand) && !StartupBlocked();
                 paused = settings != null && Equals(settings.GetValue("Paused"), 1);
                 var saved = settings == null ? null : settings.GetValue("PresenceOptions") as string;
                 if (saved != null)
@@ -132,7 +140,7 @@ sealed class Tray : ApplicationContext
                         migrated.SetValue("StartupDisabled", previous.GetValue("StartupDisabled", 0), RegistryValueKind.DWord);
                     }
                 }
-                if (registerStartup && (int)(settings == null ? 0 : settings.GetValue("StartupDisabled", 0)) == 0)
+                if (registerStartup && !string.Equals(Convert.ToString(settings == null ? null : settings.GetValue("StartupDisabled")), "1"))
                     SetStartup(true);
             }
         }
@@ -152,15 +160,41 @@ sealed class Tray : ApplicationContext
             {
                 if (enabled)
                 {
-                    run.SetValue(AppName, "\"" + Application.ExecutablePath + "\"");
+                    if (!Equals(run.GetValue(AppName), StartupCommand)) run.SetValue(AppName, StartupCommand);
                     run.DeleteValue("Codex RPC", false);
+                    if (!report && StartupBlocked())
+                        using (var approved = Registry.CurrentUser.OpenSubKey(StartupApprovedKey, true))
+                            if (approved != null) approved.DeleteValue(AppName, false);
                 }
                 else run.DeleteValue(AppName, false);
-                startup = enabled;
+                startup = enabled && !StartupBlocked();
                 settings.SetValue("StartupDisabled", enabled ? 0 : 1, RegistryValueKind.DWord);
             }
         }
         catch (Exception error) { if (!report) throw; StartupError(error); }
+    }
+
+    static string StartupCommand { get { return "\"" + Application.ExecutablePath + "\""; } }
+
+    static bool StartupBlocked()
+    {
+        using (var approved = Registry.CurrentUser.OpenSubKey(StartupApprovedKey))
+        {
+            var value = approved == null ? null : approved.GetValue(AppName) as byte[];
+            return value != null && value.Length > 0 && (value[0] & 1) != 0;
+        }
+    }
+
+    string StartupStatus()
+    {
+        using (var run = Registry.CurrentUser.OpenSubKey(RunKey))
+        {
+            var command = run == null ? null : run.GetValue(AppName);
+            if (command == null) return "Автозагрузка выключена.";
+            if (!Equals(command, StartupCommand)) return "Автозагрузка указывает на другую копию. Включи её для этой версии.";
+            if (StartupBlocked()) return "Автозагрузка отключена в Windows. Включи переключатель, чтобы восстановить её.";
+            return "Windows запустит эту копию при входе.";
+        }
     }
 
     static void StartupError(Exception error)
@@ -186,6 +220,7 @@ sealed class Tray : ApplicationContext
             }
             if (!running)
             {
+                sleepAfter = null;
                 Disconnect(true);
                 latest = new ActivitySnapshot { Turns = new Turn[0], Limits = "" };
                 if (ApplyPendingUpdate()) return;
@@ -195,7 +230,9 @@ sealed class Tray : ApplicationContext
             var snapshot = await Task.Run(() => sessions.Read());
             if (stopping) return;
             latest = snapshot;
-            if (snapshot.Turns.Length == 0 && ApplyPendingUpdate()) return;
+            HandleCompletion(snapshot);
+            if (await SleepIfReady()) return;
+            if (snapshot.Turns.Length == 0 && !sleepAfter.HasValue && ApplyPendingUpdate()) return;
             if (paused)
             {
                 ShowStatus("На паузе");
@@ -255,6 +292,57 @@ sealed class Tray : ApplicationContext
         var processes = System.Diagnostics.Process.GetProcessesByName("codex");
         foreach (var process in processes) process.Dispose();
         return processes.Length > 0;
+    }
+
+    void HandleCompletion(ActivitySnapshot snapshot)
+    {
+        if (snapshot.Completed > 0 && telegram.Enabled)
+        {
+            notificationCount += snapshot.Completed;
+            SendTelegram(false);
+        }
+        if (!options.SleepAfterTask || snapshot.Turns.Length > 0)
+        {
+            sleepAfter = null;
+            sleepStatus = "";
+        }
+        else if (snapshot.Completed > 0)
+        {
+            sleepAfter = DateTime.UtcNow.AddMinutes(1);
+            sleepStatus = "Сон через минуту бездействия.";
+        }
+    }
+
+    async Task<bool> SleepIfReady()
+    {
+        if (!sleepAfter.HasValue || DateTime.UtcNow < sleepAfter.Value || !KeepAwake.UserIdle() || sendingTelegram)
+            return false;
+        sleepAfter = null;
+        sleepStatus = "";
+        wake.Set(false, false);
+        bool slept = await Task.Run(() => KeepAwake.Sleep());
+        if (!slept) sleepStatus = "Windows отклонила переход в сон.";
+        return true;
+    }
+
+    async void SendTelegram(bool test)
+    {
+        if (sendingTelegram || !telegram.Configured) return;
+        sendingTelegram = true;
+        telegramStatus = "Отправляем сообщение…";
+        var target = telegram;
+        int count = notificationCount;
+        if (!test) notificationCount = 0;
+        try
+        {
+            string message = test ? "Codex Tool: Telegram подключён." :
+                count == 1 ? "Codex завершил задачу." : "Codex завершил задачи. Количество: " + count;
+            await Task.Run(() => target.Send(message));
+            telegramStatus = "Сообщение отправлено.";
+        }
+        catch (Exception) { telegramStatus = "Telegram не принял сообщение. Проверь токен, User ID и нажми Start в боте."; }
+        finally { sendingTelegram = false; }
+        if (!stopping && notificationCount > 0 && telegram.Enabled) SendTelegram(false);
     }
 
     async void CheckForUpdate(bool manual = false)
@@ -328,7 +416,14 @@ sealed class Tray : ApplicationContext
     {
         panelUsed = DateTime.UtcNow;
         var json = new JavaScriptSerializer();
+        using (var run = Registry.CurrentUser.OpenSubKey(RunKey))
+            startup = run != null && Equals(run.GetValue(AppName), StartupCommand) && !StartupBlocked();
         if (route == "/api/update") CheckForUpdate(true);
+        if (route == "/api/telegram-test")
+        {
+            if (!telegram.Configured) return json.Serialize(new { error = "Сначала сохрани токен и User ID." });
+            SendTelegram(true);
+        }
         if (route == "/api/exit")
         {
             exitAt = DateTime.UtcNow.AddMilliseconds(300);
@@ -339,12 +434,21 @@ sealed class Tray : ApplicationContext
             var data = json.Deserialize<DashboardSettings>(body);
             if (data == null || data.Options == null || data.Options.Rotation < 10 || data.Options.Rotation > 120)
                 throw new ArgumentException("Invalid settings.");
+            Telegram nextTelegram = telegram;
+            if (data.Telegram != null)
+            {
+                try { nextTelegram = telegram.Change(data.Telegram.Enabled, data.Telegram.UserId, data.Telegram.Token, data.Telegram.Remove); }
+                catch (ArgumentException error) { return json.Serialize(new { error = error.Message }); }
+            }
             if (data.Startup != startup) SetStartup(data.Startup, false);
             using (var settings = Registry.CurrentUser.CreateSubKey(SettingsKey))
             {
                 settings.SetValue("PresenceOptions", json.Serialize(data.Options), RegistryValueKind.String);
                 settings.SetValue("Paused", data.Paused ? 1 : 0, RegistryValueKind.DWord);
+                nextTelegram.Save(settings);
             }
+            telegram = nextTelegram;
+            if (!telegram.Enabled) notificationCount = 0;
             if (options.Rotation != data.Options.Rotation)
                 nextProject = DateTime.UtcNow.AddSeconds(data.Options.Rotation);
             if (options.AutoUpdate != data.Options.AutoUpdate)
@@ -366,7 +470,9 @@ sealed class Tray : ApplicationContext
         int current = latest.Turns.Length == 0 ? 0 : projectIndex % latest.Turns.Length;
         var turn = latest.Turns.Length == 0 ? null : latest.Turns[current];
         return json.Serialize(new {
-            status, startup, paused, options, current, checkingUpdates, updateMessage,
+            status, startup, paused, options, current, checkingUpdates, updateMessage, startupStatus = StartupStatus(),
+            sleepStatus,
+            telegram = new { telegram.Enabled, telegram.UserId, telegram.Configured, status = telegramStatus, sending = sendingTelegram },
             awake = wake.Active,
             version = typeof(Tray).Assembly.GetName().Version.ToString(3),
             projects = latest.Turns.Select(project => project.Project).ToArray(),
@@ -380,6 +486,15 @@ sealed class Tray : ApplicationContext
         public bool Startup { get; set; }
         public bool Paused { get; set; }
         public PresenceOptions Options { get; set; }
+        public TelegramSettings Telegram { get; set; }
+    }
+
+    sealed class TelegramSettings
+    {
+        public bool Enabled { get; set; }
+        public string UserId { get; set; }
+        public string Token { get; set; }
+        public bool Remove { get; set; }
     }
 
     static Dictionary<string, object> BuildPresence(ActivitySnapshot snapshot, int index, PresenceOptions options)

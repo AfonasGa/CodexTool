@@ -152,6 +152,8 @@ input[type="number"] { width: 63px; padding: 4px 6px; border: 1px solid #cfc3e8;
 .behavior .preview-head h2 { margin: 0; }
 .update-actions { margin-top: 11px; font-size: 12px; color: var(--muted); }
 .feedback:empty { display: none; }
+.credentials { display: grid; grid-template-columns: minmax(0, 1fr) minmax(105px, 1.35fr); gap: 8px; align-items: center; min-height: 43px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.credentials input { min-width: 0; width: 100%; padding: 5px 7px; color: var(--ink); background: white; border: 1px solid #cfc3e8; border-radius: 7px; }
 @media (max-width: 810px) {
   .workspace { grid-template-columns: 1fr; }
   .preview { border-right: 0; border-bottom: 1px solid var(--line); }

@@ -5,10 +5,11 @@ const connection = document.querySelector("#connection");
 const save = document.querySelector("#save");
 const exit = document.querySelector("#exit");
 const update = document.querySelector("#update");
+const telegramTest = document.querySelector("#telegram-test");
 const feedback = document.querySelector("#feedback");
 const preview = document.querySelector(".activity");
 const badge = document.querySelector("#badge");
-const options = ["Project", "File", "Model", "Agents", "Limits", "Timer", "Badge", "AutoUpdate", "KeepAwake", "KeepDisplayOn"];
+const options = ["Project", "File", "Model", "Agents", "Limits", "Timer", "Badge", "AutoUpdate", "KeepAwake", "KeepDisplayOn", "SleepAfterTask"];
 const example = { project: "CodexRPC", work: "Изменяет file.c", model: "gpt-6.2 / high", agents: 2, limits: "5ч 89% · 7д 95%" };
 const fields = form.elements;
 let state;
@@ -28,6 +29,12 @@ function readForm() {
   return {
     Startup: fields.startup.checked,
     Paused: fields.paused.checked,
+    Telegram: {
+      Enabled: fields.telegramenabled.checked,
+      UserId: fields.telegramid.value,
+      Token: fields.telegramtoken.value,
+      Remove: fields.telegramremove.checked
+    },
     Options: {
       ...Object.fromEntries(options.map(name => [name, fields[name.toLowerCase()].checked])),
       Idle: !fields.hideIdle.checked,
@@ -42,6 +49,11 @@ function writeForm(data) {
   fields.rotation.value = data.options.Rotation;
   fields.startup.checked = data.startup;
   fields.paused.checked = data.paused;
+  fields.telegramenabled.checked = data.telegram.Enabled;
+  fields.telegramid.value = data.telegram.UserId;
+  fields.telegramtoken.placeholder = data.telegram.Configured ? "Токен сохранён" : "";
+  fields.telegramremove.checked = false;
+  document.querySelector("#forget-token").hidden = !data.telegram.Configured;
 }
 
 function elapsed(started) {
@@ -97,7 +109,9 @@ async function api(path, body) {
   }
   const response = await fetch(path, request);
   if (!response.ok) throw new Error(String(response.status));
-  return response.json();
+  const data = await response.json();
+  if (data.error) throw new Error(data.error);
+  return data;
 }
 
 function online(data) {
@@ -105,9 +119,13 @@ function online(data) {
   if (!dirty) writeForm(state);
   connection.textContent = state.status;
   connection.dataset.online = "true";
+  document.querySelector("#startup-status").textContent = data.startupStatus;
   save.disabled = !dirty || writing;
   exit.disabled = writing;
   update.disabled = writing || data.checkingUpdates;
+  telegramTest.disabled = writing || dirty || !data.telegram.Configured || data.telegram.sending;
+  document.querySelector("#telegram-status").textContent = data.telegram.status;
+  document.querySelector("#sleep-status").textContent = data.sleepStatus;
   document.querySelector("#power-state").textContent = data.awake ? "Защита от сна активна" : "";
   document.querySelector("#version").textContent = data.version;
   document.querySelector("#update-status").textContent = data.updateMessage;
@@ -128,7 +146,7 @@ async function poll() {
       }
       connection.textContent = "Нет связи с Codex Tool";
       connection.dataset.online = "false";
-      save.disabled = exit.disabled = update.disabled = true;
+      save.disabled = exit.disabled = update.disabled = telegramTest.disabled = true;
       if (!state) feedback.textContent = "Открой настройки кликом по значку в трее.";
     }
   }
@@ -138,6 +156,7 @@ async function poll() {
 form.addEventListener("input", () => {
   if (!state || writing) return;
   dirty = true;
+  telegramTest.disabled = true;
   save.disabled = connection.dataset.online !== "true";
   feedback.textContent = "";
   render();
@@ -152,14 +171,17 @@ form.addEventListener("submit", async event => {
   try {
     const data = await api("/api/settings", readForm());
     dirty = false;
+    fields.telegramtoken.value = "";
     online(data);
     feedback.textContent = "Настройки сохранены.";
-  } catch {
-    feedback.textContent = "Не удалось сохранить настройки. Проверь, запущен ли Codex Tool.";
+  } catch (error) {
+    feedback.textContent = /^\d+$/.test(error.message) ?
+      "Не удалось сохранить настройки. Проверь, запущен ли Codex Tool." : error.message;
   } finally {
     writing = false;
     save.disabled = !dirty;
     exit.disabled = false;
+    telegramTest.disabled = dirty || !state.telegram.Configured || state.telegram.sending;
   }
 });
 
@@ -172,7 +194,7 @@ exit.addEventListener("click", async () => {
     exited = true;
     connection.textContent = "Codex Tool закрыт";
     connection.dataset.online = "false";
-    save.disabled = exit.disabled = update.disabled = true;
+    save.disabled = exit.disabled = update.disabled = telegramTest.disabled = true;
     feedback.textContent = "Запусти CodexTool.exe, чтобы снова открыть настройки.";
   } catch {
     feedback.textContent = "Не удалось закрыть Codex Tool.";
@@ -188,6 +210,12 @@ update.addEventListener("click", async () => {
     document.querySelector("#update-status").textContent = "Не удалось запустить проверку.";
     update.disabled = false;
   }
+});
+
+telegramTest.addEventListener("click", async () => {
+  telegramTest.disabled = true;
+  try { online(await api("/api/telegram-test", {})); }
+  catch { document.querySelector("#telegram-status").textContent = "Не удалось запустить тест."; }
 });
 
 poll();

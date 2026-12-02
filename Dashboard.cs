@@ -24,6 +24,7 @@ sealed class PresenceOptions
     public bool AutoUpdate { get; set; }
     public bool KeepAwake { get; set; }
     public bool KeepDisplayOn { get; set; }
+    public bool SleepAfterTask { get; set; }
     public int Rotation { get; set; }
 
     public PresenceOptions()
@@ -132,7 +133,8 @@ sealed class Dashboard : IDisposable
                 }
                 bool read = parts[0] == "GET" && parts[1] == "/api/state";
                 bool write = parts[0] == "POST" &&
-                    (parts[1] == "/api/settings" || parts[1] == "/api/exit" || parts[1] == "/api/update");
+                    (parts[1] == "/api/settings" || parts[1] == "/api/exit" || parts[1] == "/api/update" ||
+                     parts[1] == "/api/telegram-test");
                 if (!read && !write)
                 {
                     Send(stream, "404 Not Found", "text/plain", new byte[0]);

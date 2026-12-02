@@ -34,6 +34,7 @@ sealed class ActivitySnapshot
 {
     public Turn[] Turns;
     public string Limits;
+    public int Completed;
 }
 
 sealed class SessionActivity
@@ -59,6 +60,7 @@ sealed class SessionActivity
         public long Observed;
         public DateTime Created;
         public string TurnId;
+        public bool Subagent;
         public readonly Turn Turn = new Turn();
         public readonly Dictionary<int, Limit> Limits = new Dictionary<int, Limit>();
     }
@@ -68,6 +70,9 @@ sealed class SessionActivity
             Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex"), "sessions");
     readonly Dictionary<string, Log> logs = new Dictionary<string, Log>();
     readonly Dictionary<int, Limit> knownLimits = new Dictionary<int, Limit>();
+    readonly DateTimeOffset observingSince = DateTimeOffset.UtcNow;
+    readonly HashSet<string> notified = new HashSet<string>(StringComparer.Ordinal);
+    int completed;
     readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
     static readonly Regex PatchFiles = new Regex(@"(?:^|\r?\n|\\n)\*\*\* (Update|Add|Delete) File: ([^\r\n]+?)(?=\r?\n|\\r?\\n|\\n|$)");
     static readonly Regex ScriptFiles = new Regex(@"(?:[\p{L}\p{N}_./\\-]+\.(?:tsx?|jsx?|mjs|cjs|py|cs|rs|go|java|lua|ps1|bat|c|cpp|h|hpp|html|css|json|toml|yaml|yml|md|sql|xml|sln|csproj))(?=$|[\s'""`),;])",
@@ -78,6 +83,7 @@ sealed class SessionActivity
 
     public ActivitySnapshot Read()
     {
+        completed = 0;
         var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         var cutoff = now - 30 * 60;
         var seen = new HashSet<string>();
@@ -131,6 +137,7 @@ sealed class SessionActivity
         }
         return new ActivitySnapshot
         {
+            Completed = completed,
             Turns = roots.GroupBy(turn => string.IsNullOrEmpty(turn.Folder) ? turn.Id ?? "" :
                 turn.Folder.Replace('/', '\\').TrimEnd('\\'), StringComparer.OrdinalIgnoreCase)
                 .Select(group => group.OrderBy(turn => turn.Started).First())
@@ -183,6 +190,7 @@ sealed class SessionActivity
         switch (Str(item, "type"))
         {
             case "session_meta":
+                log.Subagent = Map(Map(q, "source"), "subagent") != null;
                 turn.Id = Str(q, "id");
                 turn.Folder = Str(q, "cwd");
                 var spawn = Map(Map(Map(q, "source"), "subagent"), "thread_spawn");
@@ -204,7 +212,14 @@ sealed class SessionActivity
                 }
                 else if ((type == "task_complete" || type == "turn_aborted") &&
                     (id == null || log.TurnId == null || id == log.TurnId))
+                {
+                    DateTimeOffset stamp;
+                    if (type == "task_complete" && turn.Started > 0 && !log.Subagent &&
+                        DateTimeOffset.TryParse(Str(item, "timestamp"), out stamp) && stamp >= observingSince &&
+                        notified.Add((turn.Id ?? "") + "|" + (id ?? stamp.ToString("O"))))
+                        completed++;
                     turn.Started = 0;
+                }
                 else if (type == "token_count") ReadLimits(log, Map(q, "rate_limits"), Time(item));
                 else if (type == "sub_agent_activity" ||
                     (type != null && type.StartsWith("collab_", StringComparison.Ordinal)))

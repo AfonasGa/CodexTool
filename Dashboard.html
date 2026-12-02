@@ -63,6 +63,7 @@
           <label class="interval" for="rotation">Смена проектов <span><input id="rotation" name="rotation" type="number" min="10" max="120" step="1" required> сек.</span></label>
           <label class="control"><input type="checkbox" name="paused"> Пауза RPC</label>
           <label class="control"><input type="checkbox" name="startup"> Запускать вместе с Windows</label>
+          <p class="feedback" id="startup-status"></p>
           <label class="control"><input type="checkbox" name="autoupdate"> Обновлять автоматически</label>
         </section>
         <section class="settings-section behavior" aria-labelledby="power-title">
@@ -72,6 +73,20 @@
           </div>
           <label class="control"><input type="checkbox" name="keepawake"> Предотвращать сон, пока открыт Codex</label>
           <label class="control"><input type="checkbox" name="keepdisplayon"> Оставлять экран включённым</label>
+          <label class="control"><input type="checkbox" name="sleepaftertask"> Отправлять Windows в сон после задач</label>
+          <p class="feedback" id="sleep-status" aria-live="polite"></p>
+        </section>
+        <section class="settings-section behavior" aria-labelledby="telegram-title">
+          <h2 id="telegram-title">Telegram</h2>
+          <label class="control"><input type="checkbox" name="telegramenabled"> Сообщать о завершении задач</label>
+          <label class="credentials">Telegram User ID <input name="telegramid" type="text" inputmode="numeric" maxlength="16" spellcheck="false"></label>
+          <label class="credentials">Токен BotFather <input name="telegramtoken" type="password" maxlength="121" autocomplete="new-password" spellcheck="false"></label>
+          <label class="control" id="forget-token" hidden><input type="checkbox" name="telegramremove"> Удалить сохранённый токен</label>
+          <div class="actions update-actions">
+            <button type="button" class="quiet" id="telegram-test" disabled>Отправить тест</button>
+            <span>Сначала нажми Start в чате с ботом.</span>
+          </div>
+          <p class="feedback" id="telegram-status" aria-live="polite"></p>
         </section>
         <div class="actions">
           <button type="submit" id="save" disabled>Сохранить настройки</button>
