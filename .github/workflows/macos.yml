@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
@@ -18,7 +18,15 @@ jobs:
           persist-credentials: false
       - name: Build and verify app
         run: |
-          bash macos/build.sh
+          for arch in arm64 x86_64; do
+            xcrun swiftc -O -framework AppKit -target "$arch-apple-macos13.0" macos/main.swift -o "$RUNNER_TEMP/CodexTool-$arch"
+          done
+          mkdir -p macos/build/CodexTool.app/Contents/MacOS
+          cp macos/Info.plist macos/build/CodexTool.app/Contents/Info.plist
+          binary=macos/build/CodexTool.app/Contents/MacOS/CodexTool
+          xcrun lipo -create "$RUNNER_TEMP/CodexTool-arm64" "$RUNNER_TEMP/CodexTool-x86_64" -output "$binary"
+          xcrun lipo -verify_arch arm64 x86_64 "$binary"
+          codesign --force --sign - macos/build/CodexTool.app
           codesign --verify --strict macos/build/CodexTool.app
           ditto -c -k --keepParent macos/build/CodexTool.app CodexTool-macos.zip
       - uses: actions/upload-artifact@v6
