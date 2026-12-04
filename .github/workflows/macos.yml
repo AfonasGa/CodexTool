@@ -19,7 +19,12 @@ jobs:
       - name: Build and verify app
         run: |
           for arch in arm64 x86_64; do
-            xcrun swiftc -O -framework AppKit -target "$arch-apple-macos13.0" macos/main.swift -o "$RUNNER_TEMP/CodexTool-$arch"
+            if ! xcrun swiftc -O -framework AppKit -target "$arch-apple-macos13.0" macos/main.swift -o "$RUNNER_TEMP/CodexTool-$arch" 2>"$RUNNER_TEMP/swift-errors"; then
+              while IFS= read -r line; do
+                printf '::error::%s\n' "$line"
+              done < "$RUNNER_TEMP/swift-errors"
+              exit 1
+            fi
           done
           mkdir -p macos/build/CodexTool.app/Contents/MacOS
           cp macos/Info.plist macos/build/CodexTool.app/Contents/Info.plist

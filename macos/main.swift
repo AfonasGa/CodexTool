@@ -22,7 +22,7 @@ final class DiscordPresence {
         var buffer = [UInt8](repeating: 0, count: 8192)
         // Drain Discord's responses and detect a restart without blocking the menu.
         let received = buffer.withUnsafeMutableBytes {
-            recv(connection, $0.baseAddress, $0.count, MSG_DONTWAIT)
+            recv(connection, $0.baseAddress, $0.count, Int32(MSG_DONTWAIT))
         }
         if received == 0 || (received < 0 && errno != EAGAIN && errno != EWOULDBLOCK) {
             disconnect()
