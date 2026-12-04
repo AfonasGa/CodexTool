@@ -301,9 +301,13 @@ sealed class Tray : ApplicationContext
 
     static bool IsCodexRunning()
     {
-        var processes = System.Diagnostics.Process.GetProcessesByName("codex");
-        foreach (var process in processes) process.Dispose();
-        return processes.Length > 0;
+        foreach (var name in new[] { "codex", "codex-x86_64-pc-windows-msvc", "codex-aarch64-pc-windows-msvc" })
+        {
+            var processes = System.Diagnostics.Process.GetProcessesByName(name);
+            foreach (var process in processes) process.Dispose();
+            if (processes.Length > 0) return true;
+        }
+        return false;
     }
 
     void RefreshFace(bool running, ActivitySnapshot snapshot)

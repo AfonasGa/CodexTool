@@ -3,9 +3,9 @@ import Darwin
 
 final class DiscordPresence {
     private var connection: Int32 = -1
-    private var published: Int?
+    private var published: String?
 
-    func update(started: Int?) -> String {
+    func update(started: Int?, details: String, showTimer: Bool) -> String {
         guard let started else {
             if connection >= 0 && published != nil {
                 _ = sendFrame(1, [
@@ -28,11 +28,10 @@ final class DiscordPresence {
             disconnect()
             return "Переподключение к Discord"
         }
-        if published != started {
-            let activity: [String: Any] = [
-                "details": "Codex открыт",
-                "timestamps": ["start": started]
-            ]
+        let signature = "\(details)|\(started)|\(showTimer)"
+        if published != signature {
+            var activity: [String: Any] = ["details": details]
+            if showTimer { activity["timestamps"] = ["start": started] }
             guard sendFrame(1, [
                 "cmd": "SET_ACTIVITY",
                 "args": ["pid": Int(getpid()), "activity": activity],
@@ -41,7 +40,7 @@ final class DiscordPresence {
                 disconnect()
                 return "Переподключение к Discord"
             }
-            published = started
+            published = signature
         }
         return "Запрос активности отправлен в Discord"
     }
@@ -121,6 +120,10 @@ final class MenuApp: NSObject, NSApplicationDelegate {
     private let rpc = DiscordPresence()
     private let queue = DispatchQueue(label: "CodexTool.Discord")
     private var paused = UserDefaults.standard.bool(forKey: "discordPaused")
+    private var showTimer: Bool { UserDefaults.standard.object(forKey: "showTimer") as? Bool ?? true }
+    private var detectCLI: Bool { UserDefaults.standard.object(forKey: "detectCLI") as? Bool ?? true }
+    private var cliStarted: Int?
+    private var checking = false
     private var timer: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -130,6 +133,9 @@ final class MenuApp: NSObject, NSApplicationDelegate {
         toggle.target = self
         toggle.action = #selector(togglePause)
         menu.addItem(toggle)
+        let settings = NSMenuItem(title: "Настройки…", action: #selector(openSettings), keyEquivalent: ",")
+        settings.target = self
+        menu.addItem(settings)
         menu.addItem(.separator())
         menu.addItem(withTitle: "Выйти", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         item.menu = menu
@@ -143,16 +149,73 @@ final class MenuApp: NSObject, NSApplicationDelegate {
         refresh()
     }
 
+    @objc private func openSettings() {
+        let alert = NSAlert()
+        alert.messageText = "Настройки Discord RPC"
+        let cli = NSButton(checkboxWithTitle: "Показывать Codex CLI", target: nil, action: nil)
+        let clock = NSButton(checkboxWithTitle: "Показывать таймер", target: nil, action: nil)
+        cli.state = detectCLI ? .on : .off
+        clock.state = showTimer ? .on : .off
+        let controls = NSStackView(views: [cli, clock])
+        controls.orientation = .vertical
+        controls.alignment = .leading
+        controls.frame.size = controls.fittingSize
+        alert.accessoryView = controls
+        alert.addButton(withTitle: "Сохранить")
+        alert.addButton(withTitle: "Отмена")
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertFirstButtonReturn {
+            UserDefaults.standard.set(cli.state == .on, forKey: "detectCLI")
+            UserDefaults.standard.set(clock.state == .on, forKey: "showTimer")
+            refresh()
+        }
+    }
+
+    private static func cliRunning() -> Bool {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/ps")
+        process.arguments = ["-U", NSUserName(), "-o", "comm="]
+        let output = Pipe()
+        process.standardOutput = output
+        do { try process.run() } catch { return false }
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else { return false }
+        let names = ["codex", "codex-aarch64-apple-darwin", "codex-x86_64-apple-darwin"]
+        return String(decoding: data, as: UTF8.self).split(separator: "\n").contains {
+            let path = $0.trimmingCharacters(in: .whitespaces)
+            return !path.contains("/Codex.app/") && names.contains((path as NSString).lastPathComponent)
+        }
+    }
+
     private func refresh() {
         toggle.state = paused ? .on : .off
+        guard !checking else { return }
+        checking = true
         let codex = NSWorkspace.shared.runningApplications.first {
             $0.bundleIdentifier == "com.openai.codex" || $0.bundleURL?.lastPathComponent == "Codex.app"
         }
-        let started = paused ? nil : codex?.launchDate.map { Int($0.timeIntervalSince1970) }
+        let desktopStarted = codex?.launchDate.map { Int($0.timeIntervalSince1970) }
+        let paused = self.paused
+        let detectCLI = self.detectCLI
+        let showTimer = self.showTimer
         queue.async { [weak self] in
             guard let self else { return }
-            let message = self.rpc.update(started: started)
-            DispatchQueue.main.async { self.status.title = message }
+            if detectCLI && (Self.cliRunning()) {
+                if self.cliStarted == nil { self.cliStarted = Int(Date().timeIntervalSince1970) }
+            } else {
+                self.cliStarted = nil
+            }
+            let started = paused ? nil : desktopStarted ?? self.cliStarted
+            let details = desktopStarted == nil ? "Codex CLI открыт" : "Codex открыт"
+            let message = self.rpc.update(started: started, details: details, showTimer: showTimer)
+            DispatchQueue.main.async {
+                self.checking = false
+                self.status.title = message
+                if paused != self.paused || detectCLI != self.detectCLI || showTimer != self.showTimer {
+                    self.refresh()
+                }
+            }
         }
     }
 }

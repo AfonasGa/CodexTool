@@ -1,4 +1,4 @@
-name: Build macOS CodexTool
+name: Build CodexTool for macOS and Windows
 
 on:
   push:
@@ -40,4 +40,20 @@ jobs:
         with:
           name: CodexTool-macos
           path: CodexTool-macos.zip
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build Windows executable
+        shell: powershell
+        run: .\build.ps1
+      - uses: actions/upload-artifact@v6
+        with:
+          name: CodexTool-windows
+          path: CodexTool.exe
           if-no-files-found: error
